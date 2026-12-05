@@ -1,0 +1,52 @@
+{
+  "name": "Wardrobe",
+  "sheets": [
+    {
+      "id": "big",
+      "width": 2800,
+      "height": 2070,
+      "quantity": 2
+    },
+    {
+      "id": "std",
+      "width": 2440,
+      "height": 1220,
+      "quantity": 5
+    }
+  ],
+  "items": [
+    {
+      "id": "side",
+      "width": 2000,
+      "height": 580,
+      "quantity": 2,
+      "orientation": 1,
+      "edges": "TBL"
+    },
+    {
+      "id": "shelf",
+      "width": 900,
+      "height": 560,
+      "quantity": 5,
+      "edges": "L1"
+    },
+    {
+      "id": "back",
+      "width": 1980,
+      "height": 880,
+      "quantity": 1
+    }
+  ],
+  "options": {
+    "kerf": 4,
+    "trim_top": 10,
+    "trim_bottom": 10,
+    "trim_left": 10,
+    "trim_right": 10,
+    "band_thickness": 1,
+    "band_premill": 0.5,
+    "offcut_min_side": 200,
+    "offcut_min_area": 100000,
+    "reduce_patterns": true
+  }
+}

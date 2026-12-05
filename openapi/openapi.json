@@ -1,0 +1,1796 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "uucut.cc API",
+    "description": "\nCutting optimization for rectangular parts on stock sheets.\n\n## Authentication\n\nCreate an API key in **Settings → API keys** on [uucut.cc](https://uucut.cc) (the full key is shown once),\nthen send it with every request:\n\n```\nAuthorization: Bearer sk_...\n```\n\nClick **Authorize** above to try the endpoints here with your key.\n\n## Usage\n\n* `POST /api/v1/cut` computes a cutting plan for one task and uses one credit from your balance.\n* `POST /api/v1/validate` checks a task without solving and uses no credit.\n* `GET /api/health` (no key needed) shows whether the service is up.\n* AI agents: an MCP server (Streamable HTTP) is at `https://uucut.cc/api/mcp`, with the same API key.\n* Each account may make 10 requests per minute (all keys together).\n* All requests and responses are JSON. Errors return an HTTP 4xx/5xx status and\n  `{\"detail\": ..., \"error\": {\"code\": \"...\", \"message\": \"...\", \"field\": \"...\", \"hint\": \"...\"}}`.\n\n```\ncurl https://uucut.cc/api/v1/cut \\\n  -H \"Authorization: Bearer $SMARTCUT_KEY\" -H \"Content-Type: application/json\" \\\n  -d '{\"sheets\": [{\"width\": 2440, \"height\": 1220, \"quantity\": 5}],\n       \"items\": [{\"width\": 600, \"height\": 400, \"quantity\": 12}],\n       \"options\": {\"kerf\": 4}}'\n```\n",
+    "version": "1"
+  },
+  "paths": {
+    "/api/v1/cut": {
+      "post": {
+        "tags": [
+          "cutting"
+        ],
+        "summary": "Compute a cutting plan",
+        "description": "Compute a cutting plan: which parts go on which sheets, and where.\n\n**Request body**: one task object. Send one request per task (arrays of tasks are not accepted).\n\n**Lengths and units**: all lengths (sizes, kerf, trim, banding, offcut thresholds) are plain numbers in one\nunit of your choice, e.g. mm or inches, and the result uses the same unit. Decimals are allowed\n(`600.5`, `0.125`). Lengths may also be strings with fractions and feet, read as inches when feet are given:\n`\"12 3/8\"` = 12.375, `\"7' 6 1/2\"\"` = 90.5. Optional `unit` (`mm`, `cm`, `m`, `in`, `ft-in`) is only echoed and\nused in `summary` and on the share page. Lengths are solved on an exact integer\ngrid when possible; when the grid would be finer than 25000 steps along the longest sheet side, a coarser grid is\nused: part sizes, kerf and trim are rounded up and sheet sizes rounded down, so every plan can still be cut.\n\n**Objective**: cut as much part area as possible (if stock is short, some parts are left in `unsatisfied`), then\nuse the least sheet area (or the lowest total price when every full sheet has a `price`). With several sheet sizes,\nthe solver picks the sizes. `optimal` is true when this is proven.\n\n**Materials**: when any part has a `material`, each material is solved separately: its parts are cut only from\nsheets with the same material (ignoring case and extra spaces), and parts without a material only from sheets\nwithout one. Parts whose material matches no sheet are listed in `no_sheet` (and `unsatisfied`).\n\n**Coordinates**: the origin is the lower-left corner of the sheet, x along `width`, y along `height`.\n`layout` gives each part's lower-left corner and placed size; `offcuts` lists leftover rectangles.\n\n**Edge banding**: part sizes are finished sizes. For each banded edge (`edges`) the cut size is reduced by\n`band_thickness - band_premill`. `layout` gives both cut size (`width`, `height`) and finished size.\n\n**Stack cutting**: with `stack_max` > 1, sheets with the same layout are cut up to `stack_max` at a time. Layouts\ndo not change; `stacks` on each layout and the totals `cut_count`, `cut_length` and `fence_settings` count each\nstack once.\n\n**Time limit**: each request is solved within about 30 seconds. Large tasks may return a good plan that is not\nproven optimal. Set `options.time_limit` (1 to 30 seconds) for a faster answer: the best plan found by then is\nreturned.\n\n**Credits**: each request uses one credit from your account balance (402 if the balance is too low; the credit is\nrefunded if solving fails).\n\n**Service status**: `GET /api/health` (no API key needed) returns 200 when the service is up.\n\n**For AI agents and integrations**: `summary` is a short plain-English description of the plan to show to a person.\nAdd `?share=true` to get `share_url`, a read-only page with the drawn layouts (the task is also saved in your task\nlist). Check a task first with `POST /api/v1/validate` (free). Errors have `error.code`, `error.field` and\n`error.hint`. An MCP server with the same tools is at `/api/mcp`.",
+        "operationId": "cut_api_v1_cut_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "share",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Also save the plan as a task with a read-only share link, returned as `share_url`.",
+              "default": false,
+              "title": "Share"
+            },
+            "description": "Also save the plan as a task with a read-only share link, returned as `share_url`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskIn"
+              },
+              "examples": {
+                "simple": {
+                  "summary": "One task (mm)",
+                  "description": "Three part sizes on 2440 x 1220 sheets with a 4 mm saw kerf. Doors keep their orientation.",
+                  "value": {
+                    "name": "Cabinet",
+                    "sheets": [
+                      {
+                        "id": "s1",
+                        "label": "Plywood 18",
+                        "width": 2440,
+                        "height": 1220,
+                        "quantity": 10
+                      }
+                    ],
+                    "items": [
+                      {
+                        "id": "side",
+                        "label": "Side",
+                        "width": 720,
+                        "height": 560,
+                        "quantity": 4
+                      },
+                      {
+                        "id": "shelf",
+                        "label": "Shelf",
+                        "width": 764,
+                        "height": 540,
+                        "quantity": 6
+                      },
+                      {
+                        "id": "door",
+                        "label": "Door",
+                        "width": 716,
+                        "height": 396,
+                        "quantity": 4,
+                        "orientation": 1
+                      }
+                    ],
+                    "options": {
+                      "kerf": 4
+                    }
+                  }
+                },
+                "options": {
+                  "summary": "Trim, edge banding and reusable offcuts",
+                  "description": "10 mm trim on every side, 1 mm edge band with 0.5 mm pre-milling, offcuts of at least 200 mm short side and 0.1 m² are reusable, and limited stock of two sheet sizes.",
+                  "value": {
+                    "name": "Wardrobe",
+                    "sheets": [
+                      {
+                        "id": "big",
+                        "width": 2800,
+                        "height": 2070,
+                        "quantity": 2
+                      },
+                      {
+                        "id": "std",
+                        "width": 2440,
+                        "height": 1220,
+                        "quantity": 5
+                      }
+                    ],
+                    "items": [
+                      {
+                        "id": "side",
+                        "width": 2000,
+                        "height": 580,
+                        "quantity": 2,
+                        "orientation": 1,
+                        "edges": "TBL"
+                      },
+                      {
+                        "id": "shelf",
+                        "width": 900,
+                        "height": 560,
+                        "quantity": 5,
+                        "edges": "L1"
+                      },
+                      {
+                        "id": "back",
+                        "width": 1980,
+                        "height": 880,
+                        "quantity": 1
+                      }
+                    ],
+                    "options": {
+                      "kerf": 4,
+                      "trim_top": 10,
+                      "trim_bottom": 10,
+                      "trim_left": 10,
+                      "trim_right": 10,
+                      "band_thickness": 1,
+                      "band_premill": 0.5,
+                      "offcut_min_side": 200,
+                      "offcut_min_area": 100000,
+                      "reduce_patterns": true
+                    }
+                  }
+                },
+                "inches": {
+                  "summary": "Inches with fractions",
+                  "description": "Lengths here are inches, as decimals or as strings with fractions and feet (`\"23 1/8\"` = 23.125, `\"8'\"` = 96). `unit` is only echoed and used for display.",
+                  "value": {
+                    "name": "Bookcase",
+                    "unit": "in",
+                    "sheets": [
+                      {
+                        "width": "8'",
+                        "height": "4'",
+                        "quantity": 4
+                      }
+                    ],
+                    "items": [
+                      {
+                        "width": 35.25,
+                        "height": "11 1/4",
+                        "quantity": 6
+                      },
+                      {
+                        "width": 72,
+                        "height": "11 1/4",
+                        "quantity": 2,
+                        "orientation": 1
+                      },
+                      {
+                        "width": "23 1/8",
+                        "height": "15 3/4",
+                        "quantity": 3
+                      }
+                    ],
+                    "options": {
+                      "kerf": "1/8"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The cutting plan. Example: three 500 x 300 parts banded on the top edge, on 1200 x 600 sheets, kerf 4, band 1, offcut_min_side 100.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolutionOut"
+                },
+                "example": {
+                  "name": "Demo",
+                  "algorithm": "greedy",
+                  "utility": 0.622917,
+                  "optimal": true,
+                  "sheets": 1,
+                  "items": 3,
+                  "area": 720000,
+                  "used_area": 448500,
+                  "waste_area": 271500,
+                  "offcut_area": 261120,
+                  "reusable_offcut_area": 176418,
+                  "band_length": 1500,
+                  "unsatisfied": [],
+                  "unfit": [],
+                  "no_sheet": [],
+                  "distributions": [
+                    {
+                      "sheet_id": "s1",
+                      "label": "",
+                      "width": 1200,
+                      "height": 600,
+                      "occurance": 1,
+                      "utility": 0.622917,
+                      "items": 3,
+                      "used_area": 448500,
+                      "waste_area": 271500,
+                      "layout": [
+                        {
+                          "item_id": "p1",
+                          "label": "Shelf",
+                          "x": 0,
+                          "y": 0,
+                          "width": 299,
+                          "height": 500,
+                          "rotated": true,
+                          "finished_width": 300,
+                          "finished_height": 500,
+                          "edges": "L"
+                        },
+                        {
+                          "item_id": "p1",
+                          "label": "Shelf",
+                          "x": 303,
+                          "y": 0,
+                          "width": 299,
+                          "height": 500,
+                          "rotated": true,
+                          "finished_width": 300,
+                          "finished_height": 500,
+                          "edges": "L"
+                        },
+                        {
+                          "item_id": "p1",
+                          "label": "Shelf",
+                          "x": 606,
+                          "y": 0,
+                          "width": 500,
+                          "height": 299,
+                          "rotated": false,
+                          "finished_width": 500,
+                          "finished_height": 300,
+                          "edges": "T"
+                        }
+                      ],
+                      "offcuts": [
+                        {
+                          "x": 1110,
+                          "y": 0,
+                          "width": 90,
+                          "height": 299,
+                          "reusable": false
+                        },
+                        {
+                          "x": 0,
+                          "y": 504,
+                          "width": 602,
+                          "height": 96,
+                          "reusable": false
+                        },
+                        {
+                          "x": 606,
+                          "y": 303,
+                          "width": 594,
+                          "height": 297,
+                          "reusable": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "429": {
+            "description": "Rate limit (10 requests per minute per account) or the solver is busy. Retry later."
+          },
+          "402": {
+            "description": "Not enough credits."
+          },
+          "422": {
+            "description": "Invalid input (including an array of tasks). `detail` says which field is wrong."
+          }
+        }
+      }
+    },
+    "/api/v1/validate": {
+      "post": {
+        "tags": [
+          "cutting"
+        ],
+        "summary": "Check a task without solving (free)",
+        "description": "Run the same input checks as `/cut` plus quick feasibility checks: parts larger than every sheet (after trim and edge banding, with the rotation rule), parts with no sheet of the same material, not enough stock area, and likely unit mistakes. Uses no credits; counts toward the per-minute rate limit. Invalid JSON or fields return 422 as for `/cut`.",
+        "operationId": "validate_api_v1_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskIn"
+              },
+              "examples": {
+                "simple": {
+                  "summary": "One task (mm)",
+                  "description": "Three part sizes on 2440 x 1220 sheets with a 4 mm saw kerf. Doors keep their orientation.",
+                  "value": {
+                    "name": "Cabinet",
+                    "sheets": [
+                      {
+                        "id": "s1",
+                        "label": "Plywood 18",
+                        "width": 2440,
+                        "height": 1220,
+                        "quantity": 10
+                      }
+                    ],
+                    "items": [
+                      {
+                        "id": "side",
+                        "label": "Side",
+                        "width": 720,
+                        "height": 560,
+                        "quantity": 4
+                      },
+                      {
+                        "id": "shelf",
+                        "label": "Shelf",
+                        "width": 764,
+                        "height": 540,
+                        "quantity": 6
+                      },
+                      {
+                        "id": "door",
+                        "label": "Door",
+                        "width": 716,
+                        "height": 396,
+                        "quantity": 4,
+                        "orientation": 1
+                      }
+                    ],
+                    "options": {
+                      "kerf": 4
+                    }
+                  }
+                },
+                "options": {
+                  "summary": "Trim, edge banding and reusable offcuts",
+                  "description": "10 mm trim on every side, 1 mm edge band with 0.5 mm pre-milling, offcuts of at least 200 mm short side and 0.1 m² are reusable, and limited stock of two sheet sizes.",
+                  "value": {
+                    "name": "Wardrobe",
+                    "sheets": [
+                      {
+                        "id": "big",
+                        "width": 2800,
+                        "height": 2070,
+                        "quantity": 2
+                      },
+                      {
+                        "id": "std",
+                        "width": 2440,
+                        "height": 1220,
+                        "quantity": 5
+                      }
+                    ],
+                    "items": [
+                      {
+                        "id": "side",
+                        "width": 2000,
+                        "height": 580,
+                        "quantity": 2,
+                        "orientation": 1,
+                        "edges": "TBL"
+                      },
+                      {
+                        "id": "shelf",
+                        "width": 900,
+                        "height": 560,
+                        "quantity": 5,
+                        "edges": "L1"
+                      },
+                      {
+                        "id": "back",
+                        "width": 1980,
+                        "height": 880,
+                        "quantity": 1
+                      }
+                    ],
+                    "options": {
+                      "kerf": 4,
+                      "trim_top": 10,
+                      "trim_bottom": 10,
+                      "trim_left": 10,
+                      "trim_right": 10,
+                      "band_thickness": 1,
+                      "band_premill": 0.5,
+                      "offcut_min_side": 200,
+                      "offcut_min_area": 100000,
+                      "reduce_patterns": true
+                    }
+                  }
+                },
+                "inches": {
+                  "summary": "Inches with fractions",
+                  "description": "Lengths here are inches, as decimals or as strings with fractions and feet (`\"23 1/8\"` = 23.125, `\"8'\"` = 96). `unit` is only echoed and used for display.",
+                  "value": {
+                    "name": "Bookcase",
+                    "unit": "in",
+                    "sheets": [
+                      {
+                        "width": "8'",
+                        "height": "4'",
+                        "quantity": 4
+                      }
+                    ],
+                    "items": [
+                      {
+                        "width": 35.25,
+                        "height": "11 1/4",
+                        "quantity": 6
+                      },
+                      {
+                        "width": 72,
+                        "height": "11 1/4",
+                        "quantity": 2,
+                        "orientation": 1
+                      },
+                      {
+                        "width": "23 1/8",
+                        "height": "15 3/4",
+                        "quantity": 3
+                      }
+                    ],
+                    "options": {
+                      "kerf": "1/8"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "429": {
+            "description": "Rate limit (10 requests per minute per account) or the solver is busy. Retry later."
+          },
+          "422": {
+            "description": "Invalid input. `error.field` says which field."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Service status",
+        "description": "200 with `status: ok` when the database and the solver pool work, otherwise 503 with `status: error`. Also returns the deployed version and solver load.",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Cut": {
+        "properties": {
+          "x1": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "X1"
+          },
+          "y1": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Y1"
+          },
+          "x2": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "X2"
+          },
+          "y2": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Y2"
+          },
+          "length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Length"
+          },
+          "stage": {
+            "type": "integer",
+            "title": "Stage",
+            "description": "0 for trim cuts, 1 for cuts across the whole (trimmed) sheet, 2 for cuts across the pieces from stage 1, and so on."
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Offset",
+            "description": "Size of the piece this cut takes off the end of the panel (the fence setting). The cut order may turn the panel round and cut from the other end, so cuts with the same setting come together."
+          }
+        },
+        "type": "object",
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2",
+          "length",
+          "stage",
+          "offset"
+        ],
+        "title": "Cut",
+        "description": "One saw cut, in cutting order. The segment is the centre line of the kerf; the origin is the lower-left corner of\nthe untrimmed sheet."
+      },
+      "Issue": {
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Severity",
+            "description": "`error`: these parts cannot be cut as given. `warning`: probably an input mistake."
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Stable code, e.g. `item_too_large`, `no_sheet_material`, `not_enough_stock`, `kerf_large`, `unit_mismatch`, `duplicate_id`."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field",
+            "description": "Path of the field, e.g. `items[2]`."
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint",
+            "description": "How to fix it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "severity",
+          "code",
+          "message"
+        ],
+        "title": "Issue",
+        "description": "A problem found in the task."
+      },
+      "ItemCount": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Height"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "label",
+          "width",
+          "height",
+          "quantity"
+        ],
+        "title": "ItemCount"
+      },
+      "ItemIn": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "Your identifier for this part row, returned as `item_id` in the result. Defaults to the row index (\"0\", \"1\", ...).",
+            "examples": [
+              "p1"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Label",
+            "description": "Free text, returned unchanged in the result.",
+            "default": "",
+            "examples": [
+              "Side panel"
+            ]
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Width",
+            "description": "Finished width of the part (before rotation). Decimals allowed. With edge banding this is the size after banding; the solver cuts the smaller cut size (see `options.band_thickness`).",
+            "examples": [
+              600
+            ],
+            "gt": 0
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Height",
+            "description": "Finished height of the part (before rotation).",
+            "examples": [
+              400
+            ],
+            "gt": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "description": "Number of parts required.",
+            "default": 1,
+            "examples": [
+              4
+            ]
+          },
+          "orientation": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "title": "Orientation",
+            "description": "Rotation rule, for parts with grain or a print direction: `0` = may be rotated 90 degrees, `1` = keep as given (width along the sheet width), `2` = must be rotated 90 degrees (width along the sheet height).",
+            "default": 0
+          },
+          "edges": {
+            "type": "string",
+            "maxLength": 8,
+            "title": "Edges",
+            "description": "Edges to band, as letters of the part as given: `T` top, `B` bottom, `L` left, `R` right (e.g. `\"TB\"`, `\"TBLR\"`). Also accepted: `L1` `L2` `W1` `W2` for the two long and two short sides (e.g. `\"L1L2W1\"`). Empty = no banding. Normalised to TBLR in the result.",
+            "default": "",
+            "examples": [
+              "TB"
+            ]
+          },
+          "material": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Material",
+            "description": "Material and thickness, free text. When any part has a material, each part is cut only from sheets of the same material (compared ignoring case and extra spaces); parts without a material use sheets without a material. When no part has a material, sheet materials are ignored.",
+            "default": "",
+            "examples": [
+              "18mm plywood"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "ItemIn",
+        "description": "A part (piece) to cut: finished size, quantity, rotation rule and edge banding."
+      },
+      "Offcut": {
+        "properties": {
+          "x": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Y"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Height"
+          },
+          "reusable": {
+            "type": "boolean",
+            "title": "Reusable",
+            "description": "Meets `offcut_min_side` and `offcut_min_area`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height",
+          "reusable"
+        ],
+        "title": "Offcut",
+        "description": "A leftover rectangle on a sheet (kerf already removed)."
+      },
+      "OptionsIn": {
+        "properties": {
+          "kerf": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Kerf",
+            "description": "Saw kerf: width of material removed by each cut, kept between parts.",
+            "default": 0,
+            "examples": [
+              4
+            ],
+            "ge": 0
+          },
+          "offcut_min_side": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Offcut Min Side",
+            "description": "Offcuts (leftover rectangles) whose short side is at least this are marked `reusable`.",
+            "default": 0,
+            "examples": [
+              100
+            ],
+            "ge": 0
+          },
+          "offcut_min_area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Offcut Min Area",
+            "description": "Offcuts whose area is at least this are marked `reusable` (area unit = length unit squared). An offcut is reusable when it meets both `offcut_min_side` and `offcut_min_area`.",
+            "default": 0,
+            "examples": [
+              100000
+            ],
+            "ge": 0
+          },
+          "reduce_patterns": {
+            "type": "boolean",
+            "title": "Reduce Patterns",
+            "description": "When several solutions use the same sheet area, prefer the one with fewer distinct layouts (patterns), which means fewer machine setups. May give slightly less reusable offcut.",
+            "default": true
+          },
+          "trim_top": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Trim Top",
+            "description": "Trim: width cut off the top edge of every sheet before cutting parts (include the kerf of the trim cut).",
+            "default": 0,
+            "examples": [
+              10
+            ],
+            "ge": 0
+          },
+          "trim_bottom": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Trim Bottom",
+            "description": "Trim on the bottom edge (y = 0).",
+            "default": 0,
+            "ge": 0
+          },
+          "trim_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Trim Left",
+            "description": "Trim on the left edge (x = 0).",
+            "default": 0,
+            "ge": 0
+          },
+          "trim_right": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Trim Right",
+            "description": "Trim on the right edge.",
+            "default": 0,
+            "ge": 0
+          },
+          "band_thickness": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Band Thickness",
+            "description": "Edge band thickness. For each banded edge the part is cut smaller by `band_thickness - band_premill`, so it reaches its finished size after banding.",
+            "default": 0,
+            "examples": [
+              1
+            ],
+            "ge": 0
+          },
+          "band_premill": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Band Premill",
+            "description": "Pre-milling: material milled off each banded edge before the band is applied.",
+            "default": 0,
+            "examples": [
+              0.5
+            ],
+            "ge": 0
+          },
+          "stack_max": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Stack Max",
+            "description": "Stack cutting: up to this many sheets with the same layout are cut together as one stack. Only changes `cut_count`, `cut_length` and `fence_settings` (counted once per stack) and `stacks`; layouts are the same.",
+            "default": 1,
+            "examples": [
+              3
+            ]
+          },
+          "time_limit": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "ge": 1,
+                "le": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit",
+            "description": "Maximum solving time in seconds, 1 to 30 (default: the full limit, about 28 seconds). The optimizer stops as soon as the plan is proven optimal, otherwise at this limit and returns the best plan found; `optimal` in the result tells which. Set it lower (e.g. 3 to 5) for faster responses on large jobs, at the cost of a plan that may use slightly more material.",
+            "examples": [
+              5
+            ]
+          }
+        },
+        "type": "object",
+        "title": "OptionsIn",
+        "description": "Cutting options. All lengths use the same unit as the sheet and part sizes; all default to 0 / off."
+      },
+      "PlacedItem": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id",
+            "description": "`id` of the part row (the first matching row when several rows have the same size)."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Y"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Width",
+            "description": "Cut width as placed (after rotation and banding allowance)."
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Height",
+            "description": "Cut height as placed."
+          },
+          "rotated": {
+            "type": "boolean",
+            "title": "Rotated",
+            "description": "True if the part is rotated 90 degrees from its input width and height."
+          },
+          "finished_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Finished Width",
+            "description": "Finished width as placed (equals `width` without banding).",
+            "default": 0
+          },
+          "finished_height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Finished Height",
+            "description": "Finished height as placed.",
+            "default": 0
+          },
+          "edges": {
+            "type": "string",
+            "title": "Edges",
+            "description": "Banded edges as placed (after rotation): T top, B bottom, L left, R right.",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "label",
+          "x",
+          "y",
+          "width",
+          "height",
+          "rotated"
+        ],
+        "title": "PlacedItem",
+        "description": "A part placed on a sheet. `x`, `y` is its lower-left corner; the origin is the lower-left corner of the\nuntrimmed sheet."
+      },
+      "SheetIn": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "Your identifier for this sheet row, returned as `sheet_id` in the result. Defaults to the row index (\"0\", \"1\", ...).",
+            "examples": [
+              "s1"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Label",
+            "description": "Free text, returned unchanged in the result.",
+            "default": "",
+            "examples": [
+              "Plywood 2440 x 1220"
+            ]
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Width",
+            "description": "Sheet width (x direction). Decimals allowed; same unit as all other lengths.",
+            "examples": [
+              2440
+            ],
+            "gt": 0
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Height",
+            "description": "Sheet height (y direction). Decimals allowed.",
+            "examples": [
+              1220
+            ],
+            "gt": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "description": "Number of sheets in stock. Use 2147483647 for unlimited stock.",
+            "default": 1,
+            "examples": [
+              10
+            ]
+          },
+          "material": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Material",
+            "description": "Material and thickness, free text, returned in the result. Parts with a `material` are cut only from sheets of the same material.",
+            "default": "",
+            "examples": [
+              "18mm plywood"
+            ]
+          },
+          "offcut": {
+            "type": "boolean",
+            "title": "Offcut",
+            "description": "An offcut left over from an earlier job. Offcuts are used before full sheets (their area counts for only a tenth when comparing plans) and are not trimmed.",
+            "default": false
+          },
+          "price": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "ge": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price",
+            "description": "Price of one sheet, in any currency. When every full (non-offcut) sheet has a price, plans are compared by total price instead of total area. An offcut without a price is free.",
+            "examples": [
+              45.5
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "width",
+          "height"
+        ],
+        "title": "SheetIn",
+        "description": "A stock sheet (board) size and how many are available."
+      },
+      "SheetLayout": {
+        "properties": {
+          "sheet_id": {
+            "type": "string",
+            "title": "Sheet Id",
+            "description": "`id` of the sheet row."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "material": {
+            "type": "string",
+            "title": "Material",
+            "description": "`material` of the sheet row.",
+            "default": ""
+          },
+          "offcut": {
+            "type": "boolean",
+            "title": "Offcut",
+            "description": "True if the sheet row is an offcut.",
+            "default": false
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price",
+            "description": "`price` of the sheet row, when plans are compared by price."
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Height"
+          },
+          "occurance": {
+            "type": "integer",
+            "title": "Occurance",
+            "description": "Number of sheets cut with this same layout."
+          },
+          "utility": {
+            "type": "number",
+            "title": "Utility",
+            "description": "Utilization of one sheet: part area / sheet area, 0 to 1."
+          },
+          "items": {
+            "type": "integer",
+            "title": "Items",
+            "description": "Number of parts on one sheet."
+          },
+          "used_area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Used Area",
+            "description": "Area of the parts (cut sizes) on one sheet."
+          },
+          "waste_area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Waste Area",
+            "description": "Sheet area minus `used_area`, for one sheet (offcuts, kerf, trim)."
+          },
+          "layout": {
+            "items": {
+              "$ref": "#/components/schemas/PlacedItem"
+            },
+            "type": "array",
+            "title": "Layout"
+          },
+          "offcuts": {
+            "items": {
+              "$ref": "#/components/schemas/Offcut"
+            },
+            "type": "array",
+            "title": "Offcuts"
+          },
+          "cuts": {
+            "items": {
+              "$ref": "#/components/schemas/Cut"
+            },
+            "type": "array",
+            "title": "Cuts",
+            "description": "Saw cuts for one sheet, in order (see `Cut`).",
+            "default": []
+          },
+          "cut_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Cut Length",
+            "description": "Total length of `cuts`.",
+            "default": 0
+          },
+          "fence_settings": {
+            "type": "integer",
+            "title": "Fence Settings",
+            "description": "Number of times the fence is set when cutting `cuts` in order (a run of cuts with the same `offset` needs one setting).",
+            "default": 0
+          },
+          "stacks": {
+            "type": "integer",
+            "title": "Stacks",
+            "description": "Number of stacks when `occurance` sheets are cut `options.stack_max` at a time; each stack is cut once with `cuts`.",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "sheet_id",
+          "label",
+          "width",
+          "height",
+          "occurance",
+          "utility",
+          "items",
+          "used_area",
+          "waste_area",
+          "layout",
+          "offcuts"
+        ],
+        "title": "SheetLayout",
+        "description": "One cutting pattern: the layout of one sheet, repeated on `occurance` sheets."
+      },
+      "SolutionOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "algorithm": {
+            "type": "string",
+            "title": "Algorithm",
+            "description": "Name of the algorithm that produced the plan (for information only)."
+          },
+          "utility": {
+            "type": "number",
+            "title": "Utility",
+            "description": "Overall utilization: total part area / total area of the sheets used, 0 to 1."
+          },
+          "optimal": {
+            "type": "boolean",
+            "title": "Optimal",
+            "description": "True if the plan is proven optimal: first fewest uncut part area, then least sheet area (least total price when sheets have prices)."
+          },
+          "sheets": {
+            "type": "integer",
+            "title": "Sheets",
+            "description": "Number of sheets used."
+          },
+          "items": {
+            "type": "integer",
+            "title": "Items",
+            "description": "Number of parts cut."
+          },
+          "area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Area",
+            "description": "Total area of the sheets used."
+          },
+          "used_area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Used Area",
+            "description": "Total area of the parts cut (cut sizes)."
+          },
+          "waste_area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Waste Area",
+            "description": "`area` minus `used_area`."
+          },
+          "offcut_area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Offcut Area",
+            "description": "Total area of all offcuts."
+          },
+          "reusable_offcut_area": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Reusable Offcut Area",
+            "description": "Total area of the reusable offcuts."
+          },
+          "band_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Band Length",
+            "description": "Total edge band length needed for the parts cut.",
+            "default": 0
+          },
+          "cut_count": {
+            "type": "integer",
+            "title": "Cut Count",
+            "description": "Total number of saw cuts on all sheets (including trim cuts); a stack counts once.",
+            "default": 0
+          },
+          "cut_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Cut Length",
+            "description": "Total length of all saw cuts on all sheets.",
+            "default": 0
+          },
+          "fence_settings": {
+            "type": "integer",
+            "title": "Fence Settings",
+            "description": "Total number of fence settings on all sheets.",
+            "default": 0
+          },
+          "total_price": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Price",
+            "description": "Total price of the sheets used, when every full sheet has a `price` (offcuts without a price count as 0)."
+          },
+          "unsatisfied": {
+            "items": {
+              "$ref": "#/components/schemas/ItemCount"
+            },
+            "type": "array",
+            "title": "Unsatisfied",
+            "description": "Parts not cut (not enough stock, or larger than every sheet)."
+          },
+          "unfit": {
+            "items": {
+              "$ref": "#/components/schemas/ItemCount"
+            },
+            "type": "array",
+            "title": "Unfit",
+            "description": "Parts larger than every sheet (also included in `unsatisfied`)."
+          },
+          "no_sheet": {
+            "items": {
+              "$ref": "#/components/schemas/ItemCount"
+            },
+            "type": "array",
+            "title": "No Sheet",
+            "description": "Parts whose `material` matches no sheet (also included in `unsatisfied`).",
+            "default": []
+          },
+          "distributions": {
+            "items": {
+              "$ref": "#/components/schemas/SheetLayout"
+            },
+            "type": "array",
+            "title": "Distributions",
+            "description": "Cutting patterns, one per distinct sheet layout."
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "A short plain-English summary of the plan (sheets used, utilization, whether it is proven optimal, parts not cut), ready to show to a person.",
+            "default": ""
+          },
+          "share_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Url",
+            "description": "Link to a read-only page with the drawn layouts, when the request had `?share=true`. The task is also saved in your task list."
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mm",
+                  "cm",
+                  "m",
+                  "in",
+                  "ft-in"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "`unit` from the request."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "algorithm",
+          "utility",
+          "optimal",
+          "sheets",
+          "items",
+          "area",
+          "used_area",
+          "waste_area",
+          "offcut_area",
+          "reusable_offcut_area",
+          "unsatisfied",
+          "unfit",
+          "distributions"
+        ],
+        "title": "SolutionOut",
+        "description": "The cutting plan for one task. Lengths and areas are in the same unit as the request."
+      },
+      "TaskIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "description": "Returned unchanged in the result.",
+            "default": "",
+            "examples": [
+              "Kitchen cabinet"
+            ]
+          },
+          "sheets": {
+            "items": {
+              "$ref": "#/components/schemas/SheetIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Sheets",
+            "description": "Stock sheets, 1 to 500 rows. Several sizes may be mixed."
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "description": "Parts to cut, 1 to 500 rows."
+          },
+          "options": {
+            "$ref": "#/components/schemas/OptionsIn"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mm",
+                  "cm",
+                  "m",
+                  "in",
+                  "ft-in"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "Optional: the unit your lengths are in (`mm`, `cm`, `m`, `in`, `ft-in`). It does not change the solve; it is returned in the result, used in `summary`, and used to show sizes on the `share_url` page."
+          }
+        },
+        "type": "object",
+        "required": [
+          "sheets",
+          "items"
+        ],
+        "title": "TaskIn",
+        "description": "One cutting task: available sheets, required parts and options."
+      },
+      "ValidateOut": {
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "title": "Valid",
+            "description": "True when there are no errors (warnings may remain)."
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid",
+          "issues"
+        ],
+        "title": "ValidateOut"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "cutting",
+      "description": "Cutting plans for rectangular parts on stock sheets."
+    },
+    {
+      "name": "health",
+      "description": "Service status for uptime monitoring. No API key needed."
+    }
+  ],
+  "servers": [
+    {
+      "url": "https://uucut.cc"
+    }
+  ]
+}

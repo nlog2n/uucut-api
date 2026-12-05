@@ -1,0 +1,32 @@
+{
+  "name": "Bookcase",
+  "unit": "in",
+  "sheets": [
+    {
+      "width": "8'",
+      "height": "4'",
+      "quantity": 4
+    }
+  ],
+  "items": [
+    {
+      "width": 35.25,
+      "height": "11 1/4",
+      "quantity": 6
+    },
+    {
+      "width": 72,
+      "height": "11 1/4",
+      "quantity": 2,
+      "orientation": 1
+    },
+    {
+      "width": "23 1/8",
+      "height": "15 3/4",
+      "quantity": 3
+    }
+  ],
+  "options": {
+    "kerf": "1/8"
+  }
+}

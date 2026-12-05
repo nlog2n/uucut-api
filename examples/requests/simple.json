@@ -1,0 +1,39 @@
+{
+  "name": "Cabinet",
+  "sheets": [
+    {
+      "id": "s1",
+      "label": "Plywood 18",
+      "width": 2440,
+      "height": 1220,
+      "quantity": 10
+    }
+  ],
+  "items": [
+    {
+      "id": "side",
+      "label": "Side",
+      "width": 720,
+      "height": 560,
+      "quantity": 4
+    },
+    {
+      "id": "shelf",
+      "label": "Shelf",
+      "width": 764,
+      "height": 540,
+      "quantity": 6
+    },
+    {
+      "id": "door",
+      "label": "Door",
+      "width": 716,
+      "height": 396,
+      "quantity": 4,
+      "orientation": 1
+    }
+  ],
+  "options": {
+    "kerf": 4
+  }
+}

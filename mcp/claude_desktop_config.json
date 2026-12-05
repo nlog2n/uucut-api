@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "uucut": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://uucut.cc/api/mcp", "--header", "Authorization:Bearer ${UUCUT_KEY}"],
+      "env": { "UUCUT_KEY": "sk_your_key" }
+    }
+  }
+}
