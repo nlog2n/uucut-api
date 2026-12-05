@@ -1,5 +1,7 @@
 # uucut.cc API
 
+[![mcptry](https://mcptry.com/badge/io.github.nlog2n/uucut)](https://mcptry.com/servers/io.github.nlog2n/uucut)
+
 [uucut.cc](https://uucut.cc) is a hosted cutting optimizer for rectangular parts on stock sheets (panel saw,
 guillotine cuts): wood panels, glass, plastic and sheet metal. This repository holds the OpenAPI spec, runnable
 examples and the MCP configuration. The optimizer itself is a hosted service; it is not in this repository.
