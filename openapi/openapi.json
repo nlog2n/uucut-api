@@ -480,6 +480,104 @@
         ]
       }
     },
+    "/api/v1/render/svg": {
+      "post": {
+        "tags": [
+          "cutting"
+        ],
+        "summary": "Draw one layout as SVG (free)",
+        "description": "Draw one sheet layout of a plan returned by `/cut`. Uses no credits; counts toward the per-minute rate limit.",
+        "operationId": "render_svg_api_v1_render_svg_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The layout: sheet, parts with labels and sizes, edge banding, offcuts (reusable ones hatched).",
+            "content": {
+              "image/svg+xml": {}
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "429": {
+            "description": "Rate limit (10 requests per minute per account) or the solver is busy. Retry later."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/render/pdf": {
+      "post": {
+        "tags": [
+          "cutting"
+        ],
+        "summary": "Cutting plan report as PDF (free)",
+        "description": "Make a printable PDF of a plan returned by `/cut`. Uses no credits; counts toward the per-minute rate limit.",
+        "operationId": "render_pdf_api_v1_render_pdf_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A4 landscape: a summary page, then one page per layout with the drawing and its parts.",
+            "content": {
+              "application/pdf": {}
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key."
+          },
+          "429": {
+            "description": "Rate limit (10 requests per minute per account) or the solver is busy. Retry later."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -590,6 +688,19 @@
         ],
         "title": "Cut",
         "description": "One saw cut, in cutting order. The segment is the centre line of the kerf; the origin is the lower-left corner of\nthe untrimmed sheet."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
       },
       "Issue": {
         "properties": {
@@ -1165,6 +1276,52 @@
         ],
         "title": "PlacedItem",
         "description": "A part placed on a sheet. `x`, `y` is its lower-left corner; the origin is the lower-left corner of the\nuntrimmed sheet."
+      },
+      "RenderIn": {
+        "properties": {
+          "solution": {
+            "$ref": "#/components/schemas/SolutionOut",
+            "description": "The JSON returned by `/cut`."
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mm",
+                  "cm",
+                  "m",
+                  "in",
+                  "ft-in"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "Unit shown on the drawing (default: `solution.unit`)."
+          },
+          "sheet": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Sheet",
+            "description": "SVG only: which layout to draw, 0 for the first entry of `distributions`.",
+            "default": 0
+          },
+          "cuts": {
+            "type": "boolean",
+            "title": "Cuts",
+            "description": "SVG only: draw the saw cuts with their order numbers.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "solution"
+        ],
+        "title": "RenderIn",
+        "description": "A cutting plan to draw: the result of `/cut`, sent back unchanged."
       },
       "SheetIn": {
         "properties": {
@@ -1769,6 +1926,46 @@
           "issues"
         ],
         "title": "ValidateOut"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     },
     "securitySchemes": {

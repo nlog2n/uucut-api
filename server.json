@@ -3,8 +3,17 @@
   "name": "io.github.nlog2n/uucut",
   "title": "uucut cutting optimizer",
   "description": "Cutting optimizer for rectangular parts on stock sheets: kerf, trim, edge banding, grain, offcuts.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "websiteUrl": "https://uucut.cc/developers",
+  "icons": [
+    {
+      "src": "https://uucut.cc/logo.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "1024x1024"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/nlog2n/uucut-api",
     "source": "github"

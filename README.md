@@ -37,6 +37,8 @@ The answer comes back in the same request (at most about 30 seconds):
 |---|---|---|---|
 | POST | `/api/v1/cut` | Compute a cutting plan for one task (`?share=true` adds `share_url`) | 1 |
 | POST | `/api/v1/validate` | Check a task without solving | free |
+| POST | `/api/v1/render/svg` | Draw one layout of a `/cut` result as SVG (`{"solution": ..., "sheet": 0, "cuts": true}`) | free |
+| POST | `/api/v1/render/pdf` | Printable A4 PDF of a `/cut` result | free |
 | GET | `/api/health` | Service status, no key | free |
 | POST | `/api/mcp` | MCP server for AI agents, see [`mcp/`](mcp/) | 1 per optimization |
 
