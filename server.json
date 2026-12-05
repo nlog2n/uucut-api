@@ -2,16 +2,24 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.nlog2n/uucut",
   "title": "uucut cutting optimizer",
-  "description": "Cutting optimization for rectangular parts on stock sheets: kerf, trim, edge banding, grain, offcuts, materials. Proves optimal plans.",
+  "description": "Cutting optimizer for rectangular parts on stock sheets: kerf, trim, edge banding, grain, offcuts.",
   "version": "1.0.0",
   "websiteUrl": "https://uucut.cc/developers",
-  "repository": {"url": "https://github.com/nlog2n/uucut-api", "source": "github"},
+  "repository": {
+    "url": "https://github.com/nlog2n/uucut-api",
+    "source": "github"
+  },
   "remotes": [
     {
       "type": "streamable-http",
       "url": "https://uucut.cc/api/mcp",
       "headers": [
-        {"name": "Authorization", "description": "Bearer followed by your uucut.cc API key: Bearer sk_...", "isRequired": true, "isSecret": true}
+        {
+          "name": "Authorization",
+          "description": "Bearer followed by your uucut.cc API key: Bearer sk_...",
+          "isRequired": true,
+          "isSecret": true
+        }
       ]
     }
   ]
